@@ -28,6 +28,7 @@ import {
   PaginatedProducts,
 } from '../interfaces/whatsapp-engine.interface';
 import { createLogger } from '../../common/services/logger.service';
+import { releaseStaleProfile, sessionProfileDir } from '../chromium-profile';
 import { applyMentions, publicResolutions, resolveMentions, type MentionCandidate, type MentionResolution } from '../group-mentions';
 import {
   GroupChat,
@@ -106,6 +107,15 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
         puppeteerArgs.push(`--proxy-server=${this.config.proxy.url}`);
         this.logger.log(
           `Using proxy: ${this.config.proxy.type}://${this.config.proxy.url.replace(/:[^:@]*@/, ':***@')}`,
+        );
+      }
+
+      // A Chromium from an earlier client of this session (destroy that did not
+      // close the browser) keeps the profile locked and every start fails.
+      const released = await releaseStaleProfile(sessionProfileDir(this.config.sessionDataPath, this.config.sessionId));
+      if (released.killed || released.removed) {
+        this.logger.warn(
+          `Stale Chromium on the profile released: ${released.killed} process(es) killed, ${released.removed} lock file(s) removed`,
         );
       }
 
