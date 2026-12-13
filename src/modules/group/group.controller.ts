@@ -30,6 +30,22 @@ class ResolveMentionsDto {
   names: string[];
 }
 
+class MemberSendDto {
+  @IsString()
+  @MaxLength(60)
+  name: string;
+
+  @IsString()
+  @MaxLength(4000)
+  text: string;
+}
+
+class MemberMatchDto {
+  @IsString()
+  @MaxLength(80)
+  chatId: string;
+}
+
 @ApiTags('groups')
 @Controller('sessions/:sessionId/groups')
 export class GroupController {
@@ -74,6 +90,29 @@ export class GroupController {
     const names = Array.isArray(dto?.names) ? dto.names.filter((n) => typeof n === 'string' && n.trim()).map((n) => n.slice(0, 60)) : [];
     if (!engine.resolveGroupMentions) throw new Error('Mentions not supported by this engine');
     return { results: await engine.resolveGroupMentions(groupId, names) };
+  }
+
+  @Post(':groupId/members/send-text')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Private message to a group participant found by name (no numbers returned)' })
+  @ApiBody({ type: MemberSendDto })
+  async sendToMember(@Param('sessionId') sessionId: string, @Param('groupId') groupId: string, @Body() dto: MemberSendDto) {
+    const engine = this.getEngine(sessionId);
+    if (!engine.sendTextToGroupMember) throw new Error('Member messages not supported by this engine');
+    const name = String(dto?.name ?? '').trim();
+    const text = String(dto?.text ?? '').trim();
+    if (!name || !text) throw new Error('name and text are required');
+    return engine.sendTextToGroupMember(groupId, name, text);
+  }
+
+  @Post(':groupId/members/match')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Is this private chat a participant of the group? (only the name is returned)' })
+  @ApiBody({ type: MemberMatchDto })
+  async matchMember(@Param('sessionId') sessionId: string, @Param('groupId') groupId: string, @Body() dto: MemberMatchDto) {
+    const engine = this.getEngine(sessionId);
+    if (!engine.matchGroupMember) throw new Error('Member match not supported by this engine');
+    return engine.matchGroupMember(groupId, String(dto?.chatId ?? ''));
   }
 
   @Post()

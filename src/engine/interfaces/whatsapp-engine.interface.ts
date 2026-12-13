@@ -230,6 +230,10 @@ export interface IWhatsAppEngine {
   sendTextMessage(chatId: string, text: string, mentionNames?: string[]): Promise<MessageResult>;
   /** Acha participantes do grupo pelo nome; nunca devolve número nem id. */
   resolveGroupMentions?(groupId: string, names: string[]): Promise<Omit<MentionResolution, 'id'>[]>;
+  /** Mensagem privada a uma pessoa do grupo, achada pelo nome (o número nunca sai daqui). */
+  sendTextToGroupMember?(groupId: string, name: string, text: string): Promise<Omit<MentionResolution, 'id'> & { sent?: MessageResult }>;
+  /** Quem escreveu no privado é participante do grupo? Só o nome volta. */
+  matchGroupMember?(groupId: string, chatId: string): Promise<{ member: boolean; name?: string }>;
   sendImageMessage(chatId: string, media: MediaInput): Promise<MessageResult>;
   sendVideoMessage(chatId: string, media: MediaInput): Promise<MessageResult>;
   sendAudioMessage(chatId: string, media: MediaInput): Promise<MessageResult>;

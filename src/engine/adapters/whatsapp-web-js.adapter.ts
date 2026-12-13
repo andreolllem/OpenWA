@@ -29,7 +29,7 @@ import {
 } from '../interfaces/whatsapp-engine.interface';
 import { createLogger } from '../../common/services/logger.service';
 import { releaseStaleProfile, sessionProfileDir } from '../chromium-profile';
-import { applyMentions, publicResolutions, resolveMentions, type MentionCandidate, type MentionResolution } from '../group-mentions';
+import { applyMentions, idUser, memberByChatId, publicResolutions, resolveMentions, type MentionCandidate, type MentionResolution } from '../group-mentions';
 import {
   GroupChat,
   MessageWithReactions,
@@ -369,6 +369,11 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
         : await this.client!.sendMessage(chatId, body);
       return { id: sent?.id?._serialized ?? '', timestamp: sent?.timestamp ?? Math.floor(Date.now() / 1000) };
     }
+    // LID (participante de grupo): vai direto, getNumberId é só para número.
+    if (chatId.endsWith('@lid')) {
+      const sent = await this.client!.sendMessage(chatId, text);
+      return { id: sent?.id?._serialized ?? '', timestamp: sent?.timestamp ?? Math.floor(Date.now() / 1000) };
+    }
     const number = chatId.replace(/@c\.us$/, '');
     const numberId = await this.client!.getNumberId(number);
     const resolvedId = numberId ? numberId._serialized : chatId;
@@ -389,6 +394,37 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
   }
 
   /**
+   * Mensagem privada a uma pessoa do grupo (13/12/2026): a Sophie escreve a
+   * alguém da Equipe pelo nome. Só sai com uma pessoa achada; o número fica aqui.
+   */
+  async sendTextToGroupMember(groupId: string, name: string, text: string) {
+    this.ensureReady();
+    const candidates = await this.groupMentionCandidates(groupId);
+    const [r] = resolveMentions([name], candidates);
+    const pub = publicResolutions([r])[0];
+    if (r.status !== 'ok' || !r.id) return pub;
+    const target = candidates.find((c) => c.id === r.id);
+    const ids = [r.id, ...(target?.aliases ?? []).filter((a) => a !== r.id)];
+    let lastError: unknown;
+    for (const id of ids) {
+      try {
+        const sent = await this.sendTextMessage(id, text);
+        this.logger.log(`Private message to a group member sent (${id.endsWith('@lid') ? 'lid' : 'c.us'})`);
+        return { ...pub, sent };
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error('send_failed');
+  }
+
+  async matchGroupMember(groupId: string, chatId: string) {
+    this.ensureReady();
+    const name = memberByChatId(chatId, await this.groupMentionCandidates(groupId));
+    return name ? { member: true, name } : { member: false };
+  }
+
+  /**
    * Participantes do grupo com os nomes que dá para comparar: o salvo nos
    * contatos da conta, o que a pessoa usa no WhatsApp e o curto. A própria
    * conta fica de fora.
@@ -400,7 +436,7 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
    */
   private async groupMentionCandidates(groupId: string): Promise<MentionCandidate[]> {
     if (!this.ownUsers.size) await this.loadOwnUsers();
-    let raw: { id: string; labels: string[] }[];
+    let raw: { id: string; labels: string[]; aliases?: string[] }[];
     try {
       raw = await this.groupParticipantsFromPage(groupId);
     } catch (error) {
@@ -408,19 +444,19 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
       raw = await this.groupParticipantsFromLibrary(groupId);
     }
     const out: MentionCandidate[] = [];
-    for (const { id, labels } of raw) {
-      if (this.ownUsers.has(id.split('@')[0].split(':')[0])) continue;
+    for (const { id, labels, aliases } of raw) {
+      if (this.ownUsers.has(idUser(id))) continue;
       const clean: string[] = [];
       for (const v of labels) {
         if (typeof v === 'string' && v.trim() && !clean.includes(v.trim())) clean.push(v.trim());
       }
-      if (clean.length) out.push({ id, labels: clean });
+      if (clean.length) out.push({ id, labels: clean, ...(aliases?.length ? { aliases } : {}) });
     }
     this.logger.log(`Group mention candidates: ${out.length} of ${raw.length} participant(s) with a name`);
     return out;
   }
 
-  private async groupParticipantsFromPage(groupId: string): Promise<{ id: string; labels: string[] }[]> {
+  private async groupParticipantsFromPage(groupId: string): Promise<{ id: string; labels: string[]; aliases?: string[] }[]> {
     const result = await (this.client as unknown as {
       pupPage: { evaluate: <T>(fn: (gid: string) => Promise<T>, arg: string) => Promise<T> };
     }).pupPage.evaluate(async (gid: string) => {
@@ -440,8 +476,13 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
         participants: parts.map((p: any) => {
           const id = p.id?._serialized ?? String(p.id);
           const c = contacts?.get?.(p.id) ?? contacts?.get?.(id);
+          const wid = (v: any): string | undefined => (typeof v === 'string' ? v : v?._serialized);
+          const aliases = [wid(c?.id), wid(c?.phoneNumber), wid(c?.lid), wid(p?.phoneNumber), wid(p?.lid)].filter(
+            (v: unknown): v is string => typeof v === 'string' && v.includes('@') && v !== id,
+          );
           return {
             id,
+            aliases,
             labels: [c?.name, c?.pushname, c?.shortName, c?.verifiedName, c?.notifyName].filter(
               (v: unknown) => typeof v === 'string',
             ),
@@ -450,7 +491,7 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
       };
     }, groupId);
     if (!result || (result as { error?: string }).error) throw new Error((result as { error?: string })?.error ?? 'no_result');
-    return (result as { participants: { id: string; labels: string[] }[] }).participants;
+    return (result as { participants: { id: string; labels: string[]; aliases?: string[] }[] }).participants;
   }
 
   private async groupParticipantsFromLibrary(groupId: string): Promise<{ id: string; labels: string[] }[]> {

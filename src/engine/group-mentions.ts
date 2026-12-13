@@ -13,6 +13,8 @@ export interface MentionCandidate {
   id: string;
   /** Nomes da pessoa: salvo nos contatos, o do WhatsApp, o curto. */
   labels: string[];
+  /** Outros ids da mesma pessoa (número @c.us e LID): a conversa privada pode vir por qualquer um. */
+  aliases?: string[];
 }
 
 export type MentionStatus = 'ok' | 'not_found' | 'ambiguous';
@@ -57,6 +59,23 @@ export function resolveMentions(names: string[], candidates: MentionCandidate[])
     if (chosen.length === 0) return { name, status: 'not_found', matches: [] };
     return { name, status: 'ambiguous', matches: chosen.map(shown).slice(0, 5) };
   });
+}
+
+/** A parte do id antes do @ (e do :aparelho). */
+export function idUser(id: string): string {
+  return id.split('@')[0].split(':')[0];
+}
+
+/**
+ * A pessoa do grupo que é esta conversa privada (13/12/2026): compara o id de
+ * quem escreveu com o id e os outros ids de cada participante. Devolve só o
+ * nome com que ela aparece — nunca o número.
+ */
+export function memberByChatId(chatId: string, candidates: MentionCandidate[]): string | null {
+  const wanted = idUser(chatId);
+  if (!wanted) return null;
+  const found = candidates.find((c) => [c.id, ...(c.aliases ?? [])].some((id) => idUser(id) === wanted));
+  return found ? (found.labels[0] ?? null) : null;
 }
 
 /** O que a API devolve: sem id. */
