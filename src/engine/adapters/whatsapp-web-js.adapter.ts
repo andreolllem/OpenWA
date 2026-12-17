@@ -435,7 +435,25 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
 
   async matchGroupMember(groupId: string, chatId: string) {
     this.ensureReady();
-    const name = memberByChatId(chatId, await this.teamCandidates(groupId));
+    const candidates = await this.teamCandidates(groupId);
+    let name = memberByChatId(chatId, candidates);
+    // Conversa pelo LID de quem foi guardado só pelo número: pergunta o número ao WhatsApp.
+    if (!name && chatId.endsWith('@lid')) {
+      try {
+        const [ids] = await this.client!.getContactLidAndPhone([chatId]);
+        const pn = typeof ids?.pn === 'string' ? ids.pn : undefined;
+        if (pn) {
+          name = memberByChatId(pn, candidates);
+          const saved = name ? this.teamStore().list().find((c) => idUser(c.id) === idUser(pn)) : undefined;
+          if (saved) {
+            this.teamStore().addAlias(saved.id, chatId);
+            this.logger.log('Team contact recognized by lid and remembered');
+          }
+        }
+      } catch {
+        /* sem o número: segue como não achado */
+      }
+    }
     return name ? { member: true, name } : { member: false };
   }
 

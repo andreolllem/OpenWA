@@ -25,6 +25,9 @@ describe('cartão de contato da Equipe', () => {
     store.save('Carolina', '5547999990000@c.us', []);
     store.save('Carolina', '5547911112222@c.us', ['9@lid']);
     expect(store.candidates()).toEqual([{ id: '5547911112222@c.us', labels: ['Carolina'], aliases: ['9@lid'] }]);
+    store.addAlias('5547911112222@c.us', '7@lid');
+    store.addAlias('5547911112222@c.us', '7@lid');
+    expect(store.candidates()[0].aliases).toEqual(['9@lid', '7@lid']);
     expect(store.remove('carolina')).toBe(true);
     expect(store.remove('Carolina')).toBe(false);
   });

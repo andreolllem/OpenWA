@@ -103,6 +103,15 @@ export class TeamContacts {
     this.write([...rest, { name, id, ...(aliases.length ? { aliases } : {}), savedAt: now }].slice(-200));
   }
 
+  /** O LID que o WhatsApp não deu ao guardar, aprendido quando a pessoa escreve. */
+  addAlias(id: string, alias: string): void {
+    const all = this.list();
+    const c = all.find((x) => x.id === id);
+    if (!c || c.id === alias || c.aliases?.includes(alias)) return;
+    c.aliases = [...(c.aliases ?? []), alias];
+    this.write(all);
+  }
+
   remove(name: string): boolean {
     const key = name.toLowerCase();
     const all = this.list();
