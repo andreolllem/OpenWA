@@ -234,6 +234,10 @@ export interface IWhatsAppEngine {
   sendTextToGroupMember?(groupId: string, name: string, text: string): Promise<Omit<MentionResolution, 'id'> & { sent?: MessageResult }>;
   /** Quem escreveu no privado é participante do grupo? Só o nome volta. */
   matchGroupMember?(groupId: string, chatId: string): Promise<{ member: boolean; name?: string }>;
+  /** Pessoa da Equipe pelo nome: grupo + contatos guardados pelo cartão. */
+  resolveTeamMember?(groupId: string, name: string): Promise<Omit<MentionResolution, 'id'>>;
+  saveTeamCard?(token: string, name: string): Promise<{ status: 'saved' | 'expired' | 'not_on_whatsapp' }>;
+  removeTeamContact?(name: string): Promise<{ status: 'removed' | 'not_found' }>;
   sendImageMessage(chatId: string, media: MediaInput): Promise<MessageResult>;
   sendVideoMessage(chatId: string, media: MediaInput): Promise<MessageResult>;
   sendAudioMessage(chatId: string, media: MediaInput): Promise<MessageResult>;

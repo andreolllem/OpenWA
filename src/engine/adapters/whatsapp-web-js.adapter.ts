@@ -29,6 +29,7 @@ import {
 } from '../interfaces/whatsapp-engine.interface';
 import { createLogger } from '../../common/services/logger.service';
 import { releaseStaleProfile, sessionProfileDir } from '../chromium-profile';
+import { mergeCandidates, parseVcard, TeamContacts } from '../team-contacts';
 import { applyMentions, idUser, memberByChatId, publicResolutions, resolveMentions, type MentionCandidate, type MentionResolution } from '../group-mentions';
 import {
   GroupChat,
@@ -208,6 +209,20 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
           fromMe: msg.fromMe,
           isGroup: msg.from.endsWith('@g.us'),
         };
+
+        // Cartão de contato no privado (17/12/2026): o número fica aqui; o app
+        // recebe só o nome e um código, que ele devolve para guardar com o "sim".
+        if (!incomingMessage.isGroup && (msg.type === 'vcard' || msg.type === 'multi_vcard')) {
+          const cards = (Array.isArray(msg.vCards) && msg.vCards.length ? msg.vCards : [String(msg.body ?? '')]).slice(0, 5);
+          incomingMessage.body = cards
+            .map((raw: string) => {
+              const card = parseVcard(String(raw));
+              if (!card) return '[contato ilegível]';
+              return card.number ? `[contato] ${card.name} #card:${this.teamStore().holdCard(card)}` : `[contato sem número] ${card.name}`;
+            })
+            .join('\n');
+          this.logger.log(`Contact card(s) received: ${cards.length}`);
+        }
 
         // Em grupo, `from` é o grupo: quem escreveu vem em `author`, e o nome
         // que a pessoa usa no WhatsApp em notifyName. As menções (@Sophie)
@@ -399,7 +414,7 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
    */
   async sendTextToGroupMember(groupId: string, name: string, text: string) {
     this.ensureReady();
-    const candidates = await this.groupMentionCandidates(groupId);
+    const candidates = await this.teamCandidates(groupId);
     const [r] = resolveMentions([name], candidates);
     const pub = publicResolutions([r])[0];
     if (r.status !== 'ok' || !r.id) return pub;
@@ -420,8 +435,53 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
 
   async matchGroupMember(groupId: string, chatId: string) {
     this.ensureReady();
-    const name = memberByChatId(chatId, await this.groupMentionCandidates(groupId));
+    const name = memberByChatId(chatId, await this.teamCandidates(groupId));
     return name ? { member: true, name } : { member: false };
+  }
+
+  private teamContactsStore?: TeamContacts;
+
+  private teamStore(): TeamContacts {
+    if (!this.teamContactsStore) {
+      this.teamContactsStore = new TeamContacts(
+        path.join(path.resolve(this.config.sessionDataPath), `team-contacts-${this.config.sessionId}.json`),
+      );
+    }
+    return this.teamContactsStore;
+  }
+
+  /** Grupo + contatos da Equipe guardados pelo cartão. */
+  private async teamCandidates(groupId: string): Promise<MentionCandidate[]> {
+    return mergeCandidates(await this.groupMentionCandidates(groupId), this.teamStore().candidates());
+  }
+
+  async resolveTeamMember(groupId: string, name: string): Promise<Omit<MentionResolution, 'id'>> {
+    this.ensureReady();
+    return publicResolutions(resolveMentions([name], await this.teamCandidates(groupId)))[0];
+  }
+
+  /** Guarda o cartão recebido há pouco com o nome que o app conferiu no Equipe.md. */
+  async saveTeamCard(token: string, name: string): Promise<{ status: 'saved' | 'expired' | 'not_on_whatsapp' }> {
+    this.ensureReady();
+    const card = this.teamStore().takeCard(token);
+    if (!card?.number) return { status: 'expired' };
+    const numberId = await this.client!.getNumberId(card.number);
+    if (!numberId) return { status: 'not_on_whatsapp' };
+    const id = numberId._serialized;
+    let aliases: string[] = [];
+    try {
+      const [ids] = await this.client!.getContactLidAndPhone([id]);
+      aliases = [ids?.lid, ids?.pn].filter((a): a is string => typeof a === 'string' && a !== id);
+    } catch {
+      /* sem LID: a pessoa ainda recebe; a resposta dela pode não ser reconhecida */
+    }
+    this.teamStore().save(name, id, aliases);
+    this.logger.log(`Team contact saved (${aliases.some((a) => a.endsWith('@lid')) ? 'with lid' : 'no lid'})`);
+    return { status: 'saved' };
+  }
+
+  async removeTeamContact(name: string): Promise<{ status: 'removed' | 'not_found' }> {
+    return { status: this.teamStore().remove(name) ? 'removed' : 'not_found' };
   }
 
   /**

@@ -40,6 +40,22 @@ class MemberSendDto {
   text: string;
 }
 
+class MemberNameDto {
+  @IsString()
+  @MaxLength(60)
+  name: string;
+}
+
+class SaveCardDto {
+  @IsString()
+  @MaxLength(32)
+  token: string;
+
+  @IsString()
+  @MaxLength(60)
+  name: string;
+}
+
 class MemberMatchDto {
   @IsString()
   @MaxLength(80)
@@ -113,6 +129,36 @@ export class GroupController {
     const engine = this.getEngine(sessionId);
     if (!engine.matchGroupMember) throw new Error('Member match not supported by this engine');
     return engine.matchGroupMember(groupId, String(dto?.chatId ?? ''));
+  }
+
+  @Post(':groupId/members/resolve')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Find a team member by name: group participants plus saved team contacts (name and status only)' })
+  @ApiBody({ type: MemberNameDto })
+  async resolveMember(@Param('sessionId') sessionId: string, @Param('groupId') groupId: string, @Body() dto: MemberNameDto) {
+    const engine = this.getEngine(sessionId);
+    if (!engine.resolveTeamMember) throw new Error('Team members not supported by this engine');
+    return engine.resolveTeamMember(groupId, String(dto?.name ?? ''));
+  }
+
+  @Post(':groupId/members/save-card')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Save a contact card received in the last 30 min as a team member (status only)' })
+  @ApiBody({ type: SaveCardDto })
+  async saveCard(@Param('sessionId') sessionId: string, @Body() dto: SaveCardDto) {
+    const engine = this.getEngine(sessionId);
+    if (!engine.saveTeamCard) throw new Error('Team contacts not supported by this engine');
+    return engine.saveTeamCard(String(dto?.token ?? ''), String(dto?.name ?? '').trim());
+  }
+
+  @Post(':groupId/members/remove-contact')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Remove a saved team contact by name' })
+  @ApiBody({ type: MemberNameDto })
+  async removeContact(@Param('sessionId') sessionId: string, @Body() dto: MemberNameDto) {
+    const engine = this.getEngine(sessionId);
+    if (!engine.removeTeamContact) throw new Error('Team contacts not supported by this engine');
+    return engine.removeTeamContact(String(dto?.name ?? '').trim());
   }
 
   @Post()
