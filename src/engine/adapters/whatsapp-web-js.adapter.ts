@@ -389,10 +389,7 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
       const sent = await this.client!.sendMessage(chatId, text);
       return { id: sent?.id?._serialized ?? '', timestamp: sent?.timestamp ?? Math.floor(Date.now() / 1000) };
     }
-    const number = chatId.replace(/@c\.us$/, '');
-    const numberId = await this.client!.getNumberId(number);
-    const resolvedId = numberId ? numberId._serialized : chatId;
-    const msg = await this.client!.sendMessage(resolvedId, text);
+    const msg = await this.client!.sendMessage(await this.sendableId(chatId), text);
     // whatsapp-web.js may resolve sendMessage without returning a Message.
     // The message has gone out either way; turning that into an HTTP 500
     // would make a delivered message look like a failure and invite a
@@ -401,6 +398,13 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
       id: msg?.id?._serialized ?? '',
       timestamp: msg?.timestamp ?? Math.floor(Date.now() / 1000),
     };
+  }
+
+  /** Número de pessoa vira o id que o WhatsApp aceita (sem isso: "No LID for user"); grupo e LID vão direto. */
+  private async sendableId(chatId: string): Promise<string> {
+    if (chatId.includes('@') && !chatId.endsWith('@c.us')) return chatId;
+    const numberId = await this.client!.getNumberId(chatId.replace(/@c\.us$/, ''));
+    return numberId ? numberId._serialized : chatId;
   }
 
   async resolveGroupMentions(groupId: string, names: string[]): Promise<Omit<MentionResolution, 'id'>[]> {
@@ -740,13 +744,14 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
       messageMedia = new MessageMedia(media.mimetype, media.data.toString('base64'), media.filename);
     }
 
-    const msg = await this.client!.sendMessage(chatId, messageMedia, {
+    const msg = await this.client!.sendMessage(await this.sendableId(chatId), messageMedia, {
       caption: media.caption,
     });
 
+    // Como no texto: a biblioteca pode não devolver a mensagem mesmo tendo enviado.
     return {
-      id: msg.id._serialized,
-      timestamp: msg.timestamp,
+      id: msg?.id?._serialized ?? '',
+      timestamp: msg?.timestamp ?? Math.floor(Date.now() / 1000),
     };
   }
 
