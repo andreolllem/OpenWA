@@ -413,6 +413,15 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
    * alguém da Equipe pelo nome. Só sai com uma pessoa achada; o número fica aqui.
    */
   async sendTextToGroupMember(groupId: string, name: string, text: string) {
+    return this.sendToNamedMember(groupId, name, (id) => this.sendTextMessage(id, text));
+  }
+
+  async sendImageToGroupMember(groupId: string, name: string, media: MediaInput) {
+    return this.sendToNamedMember(groupId, name, (id) => this.sendImageMessage(id, media));
+  }
+
+  /** Acha a pessoa pelo nome e envia; o número não sai daqui. */
+  private async sendToNamedMember(groupId: string, name: string, send: (id: string) => Promise<MessageResult>) {
     this.ensureReady();
     const candidates = await this.teamCandidates(groupId);
     const [r] = resolveMentions([name], candidates);
@@ -423,7 +432,7 @@ export class WhatsAppWebJsAdapter extends EventEmitter implements IWhatsAppEngin
     let lastError: unknown;
     for (const id of ids) {
       try {
-        const sent = await this.sendTextMessage(id, text);
+        const sent = await send(id);
         this.logger.log(`Private message to a group member sent (${id.endsWith('@lid') ? 'lid' : 'c.us'})`);
         return { ...pub, sent };
       } catch (error) {

@@ -1,6 +1,6 @@
 import { Controller, Get, Post, Put, Delete, Param, Body, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiBody } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsString, MaxLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
 import { SessionService } from '../session/session.service';
 
 // DTOs
@@ -54,6 +54,21 @@ class SaveCardDto {
   @IsString()
   @MaxLength(60)
   name: string;
+}
+
+class MemberImageDto {
+  @IsString()
+  @MaxLength(60)
+  name: string;
+
+  @IsString()
+  @MaxLength(7_000_000)
+  base64: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  caption?: string;
 }
 
 class MemberMatchDto {
@@ -119,6 +134,18 @@ export class GroupController {
     const text = String(dto?.text ?? '').trim();
     if (!name || !text) throw new Error('name and text are required');
     return engine.sendTextToGroupMember(groupId, name, text);
+  }
+
+  @Post(':groupId/members/send-image')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Private image (JPEG) to a group participant found by name (no numbers returned)' })
+  @ApiBody({ type: MemberImageDto })
+  async sendImageToMember(@Param('sessionId') sessionId: string, @Param('groupId') groupId: string, @Body() dto: MemberImageDto) {
+    const engine = this.getEngine(sessionId);
+    if (!engine.sendImageToGroupMember) throw new Error('Member messages not supported by this engine');
+    const name = String(dto?.name ?? '').trim();
+    if (!name || !dto?.base64) throw new Error('name and base64 are required');
+    return engine.sendImageToGroupMember(groupId, name, { mimetype: 'image/jpeg', data: dto.base64, filename: 'imagem.jpg', caption: dto.caption });
   }
 
   @Post(':groupId/members/match')

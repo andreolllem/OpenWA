@@ -232,6 +232,8 @@ export interface IWhatsAppEngine {
   resolveGroupMentions?(groupId: string, names: string[]): Promise<Omit<MentionResolution, 'id'>[]>;
   /** Mensagem privada a uma pessoa do grupo, achada pelo nome (o número nunca sai daqui). */
   sendTextToGroupMember?(groupId: string, name: string, text: string): Promise<Omit<MentionResolution, 'id'> & { sent?: MessageResult }>;
+  /** Imagem com legenda no privado de uma pessoa do grupo, achada pelo nome. */
+  sendImageToGroupMember?(groupId: string, name: string, media: MediaInput): Promise<Omit<MentionResolution, 'id'> & { sent?: MessageResult }>;
   /** Quem escreveu no privado é participante do grupo? Só o nome volta. */
   matchGroupMember?(groupId: string, chatId: string): Promise<{ member: boolean; name?: string }>;
   /** Pessoa da Equipe pelo nome: grupo + contatos guardados pelo cartão. */

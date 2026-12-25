@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import helmet from 'helmet';
@@ -65,7 +66,10 @@ STORAGE_PATH=./data/media
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // Imagens vão em base64 no JSON; o padrão do Express (100 KB) recusava qualquer foto.
+  app.useBodyParser('json', { limit: '8mb' });
 
   // Enable shutdown hooks for graceful shutdown
   app.enableShutdownHooks();
